@@ -335,6 +335,8 @@ var CFG = {
   sessionMin: 60,
   closedDates: [],
   closedSlots: [],
+  /* 장비 사정 등으로 '불가' 표시할 날짜: 적은 시각보다 앞선 칸을 막음 ('24:00' = 하루 전체) */
+  unavailableBefore: { '2026-12-11': '24:00', '2026-12-12': '24:00', '2026-12-13': '17:00' },
   minLeadHours: 12
 };
 
@@ -361,10 +363,12 @@ function dayLabel(ds) { var d = ds.split('-'); return (+d[1]) + '월 ' + (+d[2])
 function label(slot) { var p = slot.split(' '); return dayLabel(p[0]) + ' ' + p[1] + ' – ' + endTime(p[1]); }
 function timesFor(ds) { return CFG.schedule[ds] || []; }
 function freeCount(ds) { return timesFor(ds).filter(function (t) { return slotOpen(ds, t); }).length; }
+function unavailable(ds, t) { var u = CFG.unavailableBefore[ds]; return !!u && t < u; }
+function closedText(ds) { var ts = timesFor(ds); return ts.length && ts.every(function (t) { return unavailable(ds, t); }) ? '불가' : '마감'; }
 function slotOpen(ds, t) {
   var key = ds + ' ' + t;
   if (ds < CFG.start || ds > CFG.end) return false;
-  if (CFG.closedDates.indexOf(ds) >= 0 || CFG.closedSlots.indexOf(key) >= 0 || taken[key]) return false;
+  if (CFG.closedDates.indexOf(ds) >= 0 || CFG.closedSlots.indexOf(key) >= 0 || unavailable(ds, t) || taken[key]) return false;
   return kst(ds, t).getTime() - Date.now() > CFG.minLeadHours * 3600e3;
 }
 (function () {
@@ -409,8 +413,8 @@ function renderCal() {
   while (+d.slice(5, 7) === m) {
     var free = freeCount(d), inRange = d >= CFG.start && d <= CFG.end;
     html += '<button type="button" class="day' + (d === selDate ? ' sel' : '') + '" data-d="' + d + '"' + (free ? '' : ' disabled') +
-      ' aria-label="' + dayLabel(d) + (inRange ? (free ? ', ' + free + '자리 남음' : ', 마감') : '') + '">' + (+d.slice(8)) +
-      '<small>' + (inRange ? (free ? free : '마감') : '&nbsp;') + '</small></button>';
+      ' aria-label="' + dayLabel(d) + (inRange ? (free ? ', ' + free + '자리 남음' : ', ' + closedText(d)) : '') + '">' + (+d.slice(8)) +
+      '<small>' + (inRange ? (free ? free : closedText(d)) : '&nbsp;') + '</small></button>';
     d = addDays(d, 1);
   }
   $('#cal').innerHTML = html;
@@ -422,7 +426,7 @@ function renderSlots() {
   box.innerHTML = timesFor(selDate).map(function (t) {
     var key = selDate + ' ' + t, open = slotOpen(selDate, t);
     return '<button type="button" class="slot' + (key === selSlot ? ' sel' : '') + '" data-k="' + key + '"' + (open ? '' : ' disabled') + '>' +
-      '<span class="mono">' + t + ' – ' + endTime(t) + '</span><span class="tag">' + (open ? '신청 가능' : '마감') + '</span></button>';
+      '<span class="mono">' + t + ' – ' + endTime(t) + '</span><span class="tag">' + (open ? '신청 가능' : unavailable(selDate, t) ? '불가' : '마감') + '</span></button>';
   }).join('');
   $$('.slot', box).forEach(function (b) {
     b.onclick = function () { selSlot = b.dataset.k; $('#slotErr').hidden = true; renderSlots(); sync(); };
